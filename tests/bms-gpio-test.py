@@ -120,6 +120,21 @@ class TestBms(unittest.TestCase):
         mod.apply_frame(packet(0x100000, 0), out, state, now=6.0 + 3)
         self.assertEqual(out.level, 0)
 
+    def test_extra_io_state_bits_do_not_break_detection(self):
+        # 现场完整状态码可能带无关位：0x0010010F 仍是正常放电，0x00100145 仍是下电请求。
+        out = FakeOutputs()
+        state = mod.OffState()
+        mod.apply_frame(packet(0x0010010F), out, state, now=0.0)
+        self.assertEqual(out.levels, [1, 0])
+        self.assertTrue(state.normal_ctx)
+        mod.apply_frame(packet(0x00100145), out, state, now=0.5)
+        self.assertTrue(state.armed)
+        for i in range(1, mod.DEFAULT_OFF_FRAMES_CONFIRMED):
+            mod.apply_frame(packet(0x00100100, 0), out, state, now=1.0 + i)
+            self.assertEqual(out.level, 1)
+        mod.apply_frame(packet(0x00100100, 0), out, state, now=4.0)
+        self.assertEqual(out.level, 0)
+
     def test_bad_frame_keeps_signature_but_resets_count(self):
         # F → 5 → 坏帧：签名保留，计数清零 → 之后仍需完整 3 帧才关断
         out = FakeOutputs()

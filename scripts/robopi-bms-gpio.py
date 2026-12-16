@@ -23,6 +23,9 @@ IO_STATE_OFF = 0x00100000        # 电池已下发关断
 IO_STATE_SHUTDOWN_REQ = 0x00100005  # 下电流程已发起（长按关机过渡态）
 IO_STATE_DISCHARGE = 0x0010000F  # 正常放电
 IO_STATE_ALT = 0x0010000A        # 另一个正常态
+# 完整状态码还带有与关机判定无关的位（现场长按序列中出现过 0x0010010F /
+# 0x00100145）。只比较 bit20 与低 4 位 MOS 位图，避免无关位把签名/计数打断。
+IO_STATE_MASK = 0x0010000F
 
 # 关断帧数两档阈值：
 # - 无签名（0x00100000 单独出现）：连续 DEFAULT_OFF_FRAMES 帧才拉低 B0，防误关断。
@@ -147,7 +150,8 @@ def apply_frame(frame, outputs, state, off_frames_required=None,
         confirmed_required = DEFAULT_OFF_FRAMES_CONFIRMED
     if now is None:
         now = time.monotonic()
-    io_state, power_on = values[-2:]
+    raw_io_state, power_on = values[-2:]
+    io_state = raw_io_state & IO_STATE_MASK
     threshold = off_frames_required
 
     if io_state == IO_STATE_DISCHARGE:
@@ -187,8 +191,9 @@ def apply_frame(frame, outputs, state, off_frames_required=None,
         state.off_frames = 0
         b0 = 1 if io_state == IO_STATE_ALT else None
     mark = '/armed' if threshold == confirmed_required and io_state == IO_STATE_OFF else ''
-    outputs.set_levels(b0, 0, f'valid battery data io_state=0x{io_state:08X} off_frames={state.off_frames}/{threshold}{mark}')
-    return io_state, power_on
+    suffix = '' if raw_io_state == io_state else f' (normalized=0x{io_state:08X})'
+    outputs.set_levels(b0, 0, f'valid battery data io_state=0x{raw_io_state:08X}{suffix} off_frames={state.off_frames}/{threshold}{mark}')
+    return raw_io_state, power_on
 
 
 def monitor(path, outputs, stopping, retry=1.0, poll=0.5,
